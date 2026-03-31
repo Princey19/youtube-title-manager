@@ -24,9 +24,9 @@ export default function DryRunPanel({
   return (
     <div className="card">
       <div className="card-header">
-        <h2 className="card-title">Dry Run & Processing</h2>
+        <h2 className="card-title">Run & Processing</h2>
         <p className="card-subtitle">
-          Run a dry run to preview changes before scheduling updates.
+          Run to preview changes before scheduling updates.
         </p>
       </div>
       <div className="card-body">

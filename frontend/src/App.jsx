@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import ExcelUpload from "./components/ExcelUpload.jsx";
 import DryRunPanel from "./components/DryRunPanel.jsx";
 import LogsTable from "./components/LogsTable.jsx";
+import ChannelSelector from "./components/ChannelSelector.jsx";
 import {
   dryRun,
   startUpdate,
@@ -13,6 +14,8 @@ import {
 } from "./api/jobs.js";
 
 export default function App() {
+  const [channels, setChannels] = useState([]);
+  const [selectedChannelId, setSelectedChannelId] = useState("");
   const [file, setFile] = useState(null);
   const [matchBy, setMatchBy] = useState("id");
   const [dryRunResult, setDryRunResult] = useState(null);
@@ -29,9 +32,28 @@ export default function App() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
-  async function loadSummary() {
+  async function loadChannels() {
     try {
-      const res = await fetchSummary();
+      const { fetchChannels } = await import("./api/channels.js");
+      const res = await fetchChannels();
+      const list = res.data || [];
+      setChannels(list);
+      setSelectedChannelId((prev) => {
+        if (!list.length) return "";
+        if (!prev || !list.some((c) => c.channelId === prev)) {
+          return list[0].channelId;
+        }
+        return prev;
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function loadSummary() {
+    if (!selectedChannelId) return;
+    try {
+      const res = await fetchSummary(selectedChannelId);
       setSummary(res.data);
     } catch (e) {
       console.error(e);
@@ -42,6 +64,7 @@ export default function App() {
     try {
       setLoadingLogs(true);
       const res = await fetchLogs({
+        channelId: selectedChannelId || undefined,
         status: statusFilter || undefined,
         limit: 100,
       });
@@ -54,20 +77,32 @@ export default function App() {
   }
 
   useEffect(() => {
-    loadSummary();
-    loadLogs();
-    const interval = setInterval(() => {
-      loadSummary();
-      loadLogs();
-    }, 10000);
-    return () => clearInterval(interval);
+    loadChannels();
   }, []);
 
   useEffect(() => {
+    if (selectedChannelId) {
+      loadSummary();
+      loadLogs();
+    }
+    const interval = setInterval(() => {
+      if (selectedChannelId) {
+        loadSummary();
+        loadLogs();
+      }
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [selectedChannelId]);
+
+  useEffect(() => {
     loadLogs();
-  }, [statusFilter]);
+  }, [statusFilter, selectedChannelId]);
 
   const handleDryRun = async () => {
+    if (!selectedChannelId) {
+      setError("Please select a YouTube channel first.");
+      return;
+    }
     if (!file) {
       setError("Please select an Excel file before running.");
       return;
@@ -79,6 +114,7 @@ export default function App() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("matchBy", matchBy);
+      formData.append("channelId", selectedChannelId);
       const res = await dryRun(formData);
       setDryRunResult(res.data);
       setSessionId(res.data.sessionId);
@@ -101,9 +137,7 @@ export default function App() {
     setError("");
     setInfo("");
     if (
-      !window.confirm(
-        "Create update jobs based on the current dry run results?",
-      )
+      !window.confirm("Create update jobs based on the current runned results?")
     ) {
       return;
     }
@@ -122,11 +156,15 @@ export default function App() {
   };
 
   const handleProcessNow = async () => {
+    if (!selectedChannelId) {
+      setError("Please select a YouTube channel first.");
+      return;
+    }
     setError("");
     setInfo("");
     setLoadingProcess(true);
     try {
-      const res = await processNow();
+      const res = await processNow(selectedChannelId);
       setInfo(`Processed ${res.data.processed} jobs in this run.`);
       await loadSummary();
       await loadLogs();
@@ -142,7 +180,7 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <div>
-          <h1>YouTube Title Manager</h1>
+          <h1>YouTube Manager</h1>
           <p className="subtitle">
             A tool to append label acronyms to YouTube video titles.
           </p>
@@ -155,6 +193,12 @@ export default function App() {
             {info && <div className="message info">{info}</div>}
           </div>
         )}
+        <ChannelSelector
+          channels={channels}
+          selectedChannelId={selectedChannelId}
+          onChannelChange={setSelectedChannelId}
+          onRefresh={loadChannels}
+        />
         <section className="layout-grid">
           <div className="column">
             <ExcelUpload
@@ -183,7 +227,7 @@ export default function App() {
               statusFilter={statusFilter}
               onStatusFilterChange={setStatusFilter}
               onRefresh={loadLogs}
-              onDownloadCsv={downloadCsv}
+              onDownloadCsv={(status) => downloadCsv(status, selectedChannelId)}
               loading={loadingLogs}
             />
           </div>

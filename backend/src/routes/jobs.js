@@ -16,7 +16,11 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 router.post("/dry-run", upload.single("file"), async (req, res) => {
   try {
+    const channelId = req.body.channelId;
     const matchBy = req.body.matchBy || "id";
+    if (!channelId) {
+      return res.status(400).json({ error: "channelId is required" });
+    }
     if (!["id", "title", "both"].includes(matchBy)) {
       return res.status(400).json({ error: "Invalid matchBy value" });
     }
@@ -63,7 +67,11 @@ router.post("/dry-run", upload.single("file"), async (req, res) => {
       acronym: row[headerMap.acronym],
     }));
 
-    const session = await createDryRunSessionFromRows(normalizedRows, matchBy);
+    const session = await createDryRunSessionFromRows(
+      normalizedRows,
+      matchBy,
+      channelId,
+    );
 
     const preview = session.items.slice(0, 20);
     res.json({
@@ -75,7 +83,7 @@ router.post("/dry-run", upload.single("file"), async (req, res) => {
     });
   } catch (err) {
     console.error("Dry-run error", err);
-    res.status(500).json({ error: "Dry run failed", details: err.message });
+    res.status(500).json({ error: "Run failed", details: err.message });
   }
 });
 
@@ -88,7 +96,7 @@ router.post("/start", async (req, res) => {
 
     const session = await DryRunSession.findById(sessionId).lean();
     if (!session) {
-      return res.status(404).json({ error: "Dry run session not found" });
+      return res.status(404).json({ error: "A run session not found" });
     }
 
     const { created } = await createJobsFromSession(sessionId);
@@ -103,7 +111,11 @@ router.post("/start", async (req, res) => {
 
 router.post("/process-now", async (req, res) => {
   try {
-    const result = await processPendingJobsForToday();
+    const { channelId } = req.body;
+    if (!channelId) {
+      return res.status(400).json({ error: "channelId is required" });
+    }
+    const result = await processPendingJobsForToday(channelId);
     res.json(result);
   } catch (err) {
     console.error("Process-now error", err);
@@ -113,7 +125,8 @@ router.post("/process-now", async (req, res) => {
 
 router.get("/summary", async (req, res) => {
   try {
-    const summary = await getSummary();
+    const channelId = req.query.channelId;
+    const summary = await getSummary(channelId);
     res.json(summary);
   } catch (err) {
     console.error("Summary error", err);
@@ -126,11 +139,13 @@ router.get("/summary", async (req, res) => {
 router.get("/logs", async (req, res) => {
   try {
     const status = req.query.status;
+    const channelId = req.query.channelId;
     const page = parseInt(req.query.page || "1", 10);
     const limit = parseInt(req.query.limit || "50", 10);
     const skip = (page - 1) * limit;
 
     const filter = {};
+    if (channelId) filter.channelId = channelId;
     if (
       status &&
       ["pending", "updated", "skipped", "failed"].includes(status)
@@ -160,7 +175,9 @@ router.get("/logs", async (req, res) => {
 router.get("/report.csv", async (req, res) => {
   try {
     const status = req.query.status;
+    const channelId = req.query.channelId;
     const filter = {};
+    if (channelId) filter.channelId = channelId;
     if (
       status &&
       ["pending", "updated", "skipped", "failed"].includes(status)
@@ -179,6 +196,7 @@ router.get("/report.csv", async (req, res) => {
     const stringifier = stringify({
       header: true,
       columns: [
+        "channelId",
         "videoId",
         "excelRowIndex",
         "titleFromExcel",
@@ -196,6 +214,7 @@ router.get("/report.csv", async (req, res) => {
     stringifier.pipe(res);
     for (const job of jobs) {
       stringifier.write({
+        channelId: job.channelId || "",
         videoId: job.videoId,
         excelRowIndex: job.excelRowIndex,
         titleFromExcel: job.titleFromExcel,
