@@ -60,7 +60,7 @@ router.get("/callback", async (req, res) => {
 
     if (!refreshToken) {
       console.warn(
-        "OAuth callback completed but no refresh token was returned. Ensure access_type=offline and prompt=consent are configured.",
+        "OAuth callback completed but no refresh token was returned. Ensure that access_type=offline and prompt=consent are configured.",
       );
     }
 

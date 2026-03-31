@@ -83,7 +83,7 @@ router.post("/dry-run", upload.single("file"), async (req, res) => {
     });
   } catch (err) {
     console.error("Dry-run error", err);
-    res.status(500).json({ error: "Dry run failed", details: err.message });
+    res.status(500).json({ error: "Run failed", details: err.message });
   }
 });
 
@@ -96,7 +96,7 @@ router.post("/start", async (req, res) => {
 
     const session = await DryRunSession.findById(sessionId).lean();
     if (!session) {
-      return res.status(404).json({ error: "Dry run session not found" });
+      return res.status(404).json({ error: "A run session not found" });
     }
 
     const { created } = await createJobsFromSession(sessionId);
