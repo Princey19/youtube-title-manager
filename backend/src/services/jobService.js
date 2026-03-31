@@ -1,24 +1,25 @@
-import DryRunSession from '../models/DryRunSession.js';
-import Job from '../models/Job.js';
-import { getAuthorizedYoutubeClient } from '../config/youtubeClient.js';
+import DryRunSession from "../models/DryRunSession.js";
+import Job from "../models/Job.js";
+import { getAuthorizedYoutubeClientForChannel } from "../config/youtubeClient.js";
 
-const DAILY_JOB_LIMIT = parseInt(process.env.DAILY_JOB_LIMIT || '190', 10);
-const YOUTUBE_CHANNEL_ID = process.env.YOUTUBE_CHANNEL_ID;
+const DAILY_JOB_LIMIT = parseInt(process.env.DAILY_JOB_LIMIT || "190", 10);
 
 function normalizeTitleText(text) {
-  return (text || '')
-    .toString()
-    .normalize('NFKC')
-    // Remove zero-width characters and normalize NBSP to space
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/\u00A0/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
+  return (
+    (text || "")
+      .toString()
+      .normalize("NFKC")
+      // Remove zero-width characters and normalize NBSP to space
+      .replace(/[\u200B-\u200D\uFEFF]/g, "")
+      .replace(/\u00A0/g, " ")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase()
+  );
 }
 
 function escapeRegExp(text) {
-  return (text || '').toString().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (text || "").toString().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function isAcceptableTitleMatch(excelTitle, youtubeTitle, acronym) {
@@ -31,11 +32,15 @@ function isAcceptableTitleMatch(excelTitle, youtubeTitle, acronym) {
 
   // 2) Accept when YouTube already has the acronym suffix we would append
   if (acronym) {
-    const excelWithAcronymNorm = normalizeTitleText(`${excelTitle} (${acronym})`);
+    const excelWithAcronymNorm = normalizeTitleText(
+      `${excelTitle} (${acronym})`,
+    );
     if (ytNorm === excelWithAcronymNorm) return true;
 
     // 3) Safety fallback: base title matches prefix AND the correct acronym is present
-    const hasAcronym = new RegExp(`\\(${escapeRegExp(acronym)}\\)`, 'i').test(youtubeTitle || '');
+    const hasAcronym = new RegExp(`\\(${escapeRegExp(acronym)}\\)`, "i").test(
+      youtubeTitle || "",
+    );
     if (hasAcronym && ytNorm.startsWith(excelNorm)) return true;
   }
 
@@ -44,7 +49,7 @@ function isAcceptableTitleMatch(excelTitle, youtubeTitle, acronym) {
 
 function titleAlreadyHasAcronym(title, acronym) {
   if (!title || !acronym) return false;
-  const pattern = new RegExp(`\\(${acronym}\\)`, 'i');
+  const pattern = new RegExp(`\\(${acronym}\\)`, "i");
   return pattern.test(title);
 }
 
@@ -57,8 +62,8 @@ function computeNewTitle(title, acronym) {
 
 async function fetchVideoSnippetById(youtube, videoId) {
   const resp = await youtube.videos.list({
-    part: ['snippet'],
-    id: videoId
+    part: ["snippet"],
+    id: videoId,
   });
   if (!resp.data.items || resp.data.items.length === 0) return null;
   const item = resp.data.items[0];
@@ -66,26 +71,24 @@ async function fetchVideoSnippetById(youtube, videoId) {
     videoId: item.id,
     title: item.snippet.title,
     description: item.snippet.description,
-    categoryId: item.snippet.categoryId
+    categoryId: item.snippet.categoryId,
   };
 }
 
-async function fetchVideoSnippetByTitle(youtube, title, acronym) {
+async function fetchVideoSnippetByTitle(youtube, title, acronym, channelId) {
   const resp = await youtube.search.list({
-    part: ['snippet'],
+    part: ["snippet"],
     q: title,
     maxResults: 20,
-    type: 'video',
-    // Restrict results to the authorized user's channel to avoid matching videos elsewhere on YouTube.
+    type: "video",
     forMine: true,
-    // If provided, further restrict to a specific channel.
-    channelId: YOUTUBE_CHANNEL_ID || undefined
+    channelId: channelId || undefined,
   });
   if (!resp.data.items || resp.data.items.length === 0) return null;
 
   // Select the first candidate that matches safely.
   for (const item of resp.data.items) {
-    const ytTitle = item?.snippet?.title || '';
+    const ytTitle = item?.snippet?.title || "";
     const candidateVideoId = item?.id?.videoId;
     if (!candidateVideoId) continue;
     if (!isAcceptableTitleMatch(title, ytTitle, acronym)) continue;
@@ -93,15 +96,18 @@ async function fetchVideoSnippetByTitle(youtube, title, acronym) {
       videoId: candidateVideoId,
       title: ytTitle,
       description: item.snippet.description,
-      categoryId: item.snippet.categoryId
+      categoryId: item.snippet.categoryId,
     };
   }
 
   return null;
 }
 
-export async function createDryRunSessionFromRows(rows, matchBy) {
-  const youtube = await getAuthorizedYoutubeClient();
+export async function createDryRunSessionFromRows(rows, matchBy, channelId) {
+  if (!channelId) {
+    throw new Error("channelId is required for dry run");
+  }
+  const youtube = await getAuthorizedYoutubeClientForChannel(channelId);
 
   const items = [];
   let willUpdateCount = 0;
@@ -111,20 +117,25 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
     const row = rows[i];
     const { Id: excelId, title, label, acronym } = row;
     let videoInfo = null;
-    let reason = '';
+    let reason = "";
 
     try {
-      if ((matchBy === 'id' || matchBy === 'both') && excelId) {
+      if ((matchBy === "id" || matchBy === "both") && excelId) {
         videoInfo = await fetchVideoSnippetById(youtube, excelId);
-        if (!videoInfo && (matchBy === 'both' || matchBy === 'id')) {
-          reason = 'Video not found by Id';
+        if (!videoInfo && (matchBy === "both" || matchBy === "id")) {
+          reason = "Video not found by Id";
         }
       }
 
-      if (!videoInfo && (matchBy === 'title' || matchBy === 'both') && title) {
-        videoInfo = await fetchVideoSnippetByTitle(youtube, title, acronym);
+      if (!videoInfo && (matchBy === "title" || matchBy === "both") && title) {
+        videoInfo = await fetchVideoSnippetByTitle(
+          youtube,
+          title,
+          acronym,
+          channelId,
+        );
         if (!videoInfo && !reason) {
-          reason = 'Video not found by title';
+          reason = "Video not found by title";
         }
       }
 
@@ -138,14 +149,17 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
           matchBy,
           oldTitle: null,
           newTitle: null,
-          action: 'skip',
-          reason: reason || 'Video not found'
+          action: "skip",
+          reason: reason || "Video not found",
         });
         willSkipCount += 1;
         continue;
       }
 
-      const { shouldUpdate, newTitle } = computeNewTitle(videoInfo.title, acronym);
+      const { shouldUpdate, newTitle } = computeNewTitle(
+        videoInfo.title,
+        acronym,
+      );
 
       if (shouldUpdate) {
         items.push({
@@ -157,8 +171,8 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
           matchBy,
           oldTitle: videoInfo.title,
           newTitle,
-          action: 'update',
-          reason: ''
+          action: "update",
+          reason: "",
         });
         willUpdateCount += 1;
       } else {
@@ -171,8 +185,8 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
           matchBy,
           oldTitle: videoInfo.title,
           newTitle: videoInfo.title,
-          action: 'skip',
-          reason: 'Title already contains acronym'
+          action: "skip",
+          reason: "Title already contains acronym",
         });
         willSkipCount += 1;
       }
@@ -186,19 +200,20 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
         matchBy,
         oldTitle: null,
         newTitle: null,
-        action: 'skip',
-        reason: `Error during dry run: ${err.message}`
+        action: "skip",
+        reason: `Error during dry run: ${err.message}`,
       });
       willSkipCount += 1;
     }
   }
 
   const session = await DryRunSession.create({
+    channelId,
     matchBy,
     totalRows: rows.length,
     willUpdateCount,
     willSkipCount,
-    items
+    items,
   });
 
   return session;
@@ -207,12 +222,13 @@ export async function createDryRunSessionFromRows(rows, matchBy) {
 export async function createJobsFromSession(sessionId) {
   const session = await DryRunSession.findById(sessionId).lean();
   if (!session) {
-    throw new Error('Dry run session not found');
+    throw new Error("Dry run session not found");
   }
 
   const jobsToInsert = session.items
-    .filter((item) => item.action === 'update')
+    .filter((item) => item.action === "update")
     .map((item) => ({
+      channelId: session.channelId,
       excelRowIndex: item.excelRowIndex,
       videoId: item.videoId,
       titleFromExcel: item.titleFromExcel,
@@ -221,8 +237,8 @@ export async function createJobsFromSession(sessionId) {
       matchBy: item.matchBy,
       oldTitle: item.oldTitle,
       newTitle: item.newTitle,
-      status: 'pending',
-      sessionId: session._id
+      status: "pending",
+      sessionId: session._id,
     }));
 
   if (!jobsToInsert.length) return { created: 0 };
@@ -231,8 +247,11 @@ export async function createJobsFromSession(sessionId) {
   return { created: inserted.length };
 }
 
-export async function processPendingJobsForToday() {
-  const youtube = await getAuthorizedYoutubeClient();
+export async function processPendingJobsForToday(channelId) {
+  if (!channelId) {
+    throw new Error("channelId is required for processing jobs");
+  }
+  const youtube = await getAuthorizedYoutubeClientForChannel(channelId);
 
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
@@ -240,7 +259,8 @@ export async function processPendingJobsForToday() {
   endOfDay.setHours(23, 59, 59, 999);
 
   const processedToday = await Job.countDocuments({
-    processedAt: { $gte: startOfDay, $lte: endOfDay }
+    channelId,
+    processedAt: { $gte: startOfDay, $lte: endOfDay },
   });
 
   const remaining = Math.max(DAILY_JOB_LIMIT - processedToday, 0);
@@ -248,7 +268,7 @@ export async function processPendingJobsForToday() {
     return { processed: 0, remaining: 0, limit: DAILY_JOB_LIMIT };
   }
 
-  const pendingJobs = await Job.find({ status: 'pending' })
+  const pendingJobs = await Job.find({ channelId, status: "pending" })
     .sort({ createdAt: 1 })
     .limit(remaining)
     .exec();
@@ -259,18 +279,21 @@ export async function processPendingJobsForToday() {
     try {
       const snippet = await fetchVideoSnippetById(youtube, job.videoId);
       if (!snippet) {
-        job.status = 'failed';
-        job.errorMessage = 'Video not found during processing';
+        job.status = "failed";
+        job.errorMessage = "Video not found during processing";
         job.processedAt = new Date();
         await job.save();
         processedCount += 1;
         continue;
       }
 
-      const { shouldUpdate, newTitle } = computeNewTitle(snippet.title, job.acronym);
+      const { shouldUpdate, newTitle } = computeNewTitle(
+        snippet.title,
+        job.acronym,
+      );
 
       if (!shouldUpdate) {
-        job.status = 'skipped';
+        job.status = "skipped";
         job.oldTitle = snippet.title;
         job.newTitle = snippet.title;
         job.processedAt = new Date();
@@ -280,18 +303,18 @@ export async function processPendingJobsForToday() {
       }
 
       await youtube.videos.update({
-        part: ['snippet'],
+        part: ["snippet"],
         requestBody: {
           id: job.videoId,
           snippet: {
             title: newTitle,
             description: snippet.description,
-            categoryId: snippet.categoryId
-          }
-        }
+            categoryId: snippet.categoryId,
+          },
+        },
       });
 
-      job.status = 'updated';
+      job.status = "updated";
       job.oldTitle = snippet.title;
       job.newTitle = newTitle;
       job.processedAt = new Date();
@@ -299,16 +322,19 @@ export async function processPendingJobsForToday() {
       processedCount += 1;
     } catch (err) {
       const isQuotaError =
-        err?.errors?.some?.((e) => e.reason === 'quotaExceeded' || e.reason === 'userRateLimitExceeded') ||
-        err?.code === 403;
+        err?.errors?.some?.(
+          (e) =>
+            e.reason === "quotaExceeded" ||
+            e.reason === "userRateLimitExceeded",
+        ) || err?.code === 403;
 
       if (isQuotaError) {
         // Leave current job as pending and stop for today; will resume next run.
         break;
       }
 
-      job.status = 'failed';
-      job.errorMessage = err.message || 'Unknown error';
+      job.status = "failed";
+      job.errorMessage = err.message || "Unknown error";
       job.processedAt = new Date();
       await job.save();
       processedCount += 1;
@@ -318,19 +344,19 @@ export async function processPendingJobsForToday() {
   return {
     processed: processedCount,
     remaining: Math.max(DAILY_JOB_LIMIT - (processedToday + processedCount), 0),
-    limit: DAILY_JOB_LIMIT
+    limit: DAILY_JOB_LIMIT,
   };
 }
 
-export async function getSummary() {
+export async function getSummary(channelId) {
+  const filter = channelId ? { channelId } : {};
   const [pending, updated, skipped, failed, total] = await Promise.all([
-    Job.countDocuments({ status: 'pending' }),
-    Job.countDocuments({ status: 'updated' }),
-    Job.countDocuments({ status: 'skipped' }),
-    Job.countDocuments({ status: 'failed' }),
-    Job.countDocuments({})
+    Job.countDocuments({ ...filter, status: "pending" }),
+    Job.countDocuments({ ...filter, status: "updated" }),
+    Job.countDocuments({ ...filter, status: "skipped" }),
+    Job.countDocuments({ ...filter, status: "failed" }),
+    Job.countDocuments(filter),
   ]);
 
   return { pending, updated, skipped, failed, total };
 }
-

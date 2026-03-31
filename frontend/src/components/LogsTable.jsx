@@ -35,7 +35,7 @@ export default function LogsTable({
             className="btn ghost"
             onClick={() => onDownloadCsv(statusFilter)}
           >
-            Download CSV
+            Download
           </button>
         </div>
 

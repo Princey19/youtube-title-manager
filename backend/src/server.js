@@ -10,6 +10,7 @@ import mongoose from "mongoose";
 import { applySecurityMiddleware } from "./utils/security.js";
 import jobsRouter from "./routes/jobs.js";
 import authRouter from "./routes/auth.js";
+import channelsRouter from "./routes/channels.js";
 import { startCron } from "./services/cronService.js";
 
 const app = express();
@@ -36,12 +37,13 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/channels", channelsRouter);
 app.use("/api/jobs", jobsRouter);
 
 // MongoDB connection and server start
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI =
-  process.env.MONGODB_URI || "mongodb://localhost:27017/Testing-Youtube-Task";
+  process.env.MONGODB_URI || "mongodb://localhost:27017/Test-Youtube-Copy";
 
 mongoose
   .connect(MONGODB_URI, { autoIndex: true })

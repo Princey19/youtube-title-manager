@@ -1,15 +1,7 @@
 import { google } from "googleapis";
-import Token from "../models/Token.js";
-
-// const { YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REDIRECT_URI } =
-//   process.env;
-
-// if (!YOUTUBE_CLIENT_ID || !YOUTUBE_CLIENT_SECRET || !YOUTUBE_REDIRECT_URI) {
-//   console.warn("YouTube OAuth environment variables are not fully set.");
-// }
+import Channel from "../models/Channel.js";
 
 export function createOAuthClient() {
-  console.log("CLIENT ID:", process.env.YOUTUBE_CLIENT_ID);
   return new google.auth.OAuth2(
     process.env.YOUTUBE_CLIENT_ID,
     process.env.YOUTUBE_CLIENT_SECRET,
@@ -17,39 +9,45 @@ export function createOAuthClient() {
   );
 }
 
-export async function getAuthorizedYoutubeClient() {
-  const oAuth2Client = createOAuthClient();
-
-  const tokenDoc = await Token.findOne({ provider: "google" }).lean();
-  if (!tokenDoc || !tokenDoc.refreshToken) {
+/**
+ * Returns an authorized YouTube client for a specific channel.
+ * Uses the most recently created Channel document matching the given channelId.
+ */
+export async function getAuthorizedYoutubeClientForChannel(channelId) {
+  if (!channelId) {
     throw new Error(
-      "No stored refresh token found. Please complete OAuth flow.",
+      "A channel Id is required to create an authorized YouTube client.",
     );
   }
 
+  const channelDoc = await Channel.findOne({ channelId })
+    .sort({ created_at: -1 })
+    .lean();
+
+  if (!channelDoc || !channelDoc.refreshToken) {
+    throw new Error(
+      "No stored refresh token is found for this channel. Please complete OAuth flow.",
+    );
+  }
+
+  const oAuth2Client = createOAuthClient();
+
   oAuth2Client.setCredentials({
-    access_token: tokenDoc.accessToken,
-    refresh_token: tokenDoc.refreshToken,
-    expiry_date: tokenDoc.expiryDate,
-    token_type: tokenDoc.tokenType,
-    scope: tokenDoc.scope,
+    access_token: channelDoc.accessToken,
+    refresh_token: channelDoc.refreshToken,
   });
 
-  // Ensure refresh works and save new tokens if rotated
+  // When the channels tokens are refreshed, put the latest ones back to the same channel record
   oAuth2Client.on("tokens", async (tokens) => {
     if (!tokens) return;
-    await Token.updateOne(
-      { provider: "google" },
+    await Channel.updateOne(
+      { _id: channelDoc._id },
       {
         $set: {
-          accessToken: tokens.access_token || tokenDoc.accessToken,
-          refreshToken: tokens.refresh_token || tokenDoc.refreshToken,
-          expiryDate: tokens.expiry_date || tokenDoc.expiryDate,
-          tokenType: tokens.token_type || tokenDoc.tokenType,
-          scope: tokens.scope || tokenDoc.scope,
+          accessToken: tokens.access_token || channelDoc.accessToken,
+          refreshToken: tokens.refresh_token || channelDoc.refreshToken,
         },
       },
-      { upsert: true },
     );
   });
 

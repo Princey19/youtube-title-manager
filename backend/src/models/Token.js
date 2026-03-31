@@ -1,19 +1,18 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 const TokenSchema = new mongoose.Schema(
   {
-    provider: { type: String, default: 'google', unique: true },
+    provider: { type: String, default: "google", unique: true },
     accessToken: { type: String },
     refreshToken: { type: String },
     scope: { type: String },
     tokenType: { type: String },
-    expiryDate: { type: Number }
+    expiryDate: { type: Number },
   },
   {
-    timestamps: true
-  }
+    timestamps: true,
+  },
 );
 
-const Token = mongoose.model('Token', TokenSchema);
+const Token = mongoose.model("Token", TokenSchema);
 export default Token;
-

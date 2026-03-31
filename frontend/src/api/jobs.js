@@ -10,21 +10,25 @@ export function startUpdate(sessionId) {
   return api.post("/jobs/start", { sessionId });
 }
 
-export function processNow() {
-  return api.post("/jobs/process-now");
+export function processNow(channelId) {
+  return api.post("/jobs/process-now", { channelId });
 }
 
-export function fetchSummary() {
-  return api.get("/jobs/summary");
+export function fetchSummary(channelId) {
+  const params = channelId ? { channelId } : {};
+  return api.get("/jobs/summary", { params });
 }
 
 export function fetchLogs(params) {
   return api.get("/jobs/logs", { params });
 }
 
-export function downloadCsv(status) {
-  const params = status ? `?status=${encodeURIComponent(status)}` : "";
-  const url = `${api.defaults.baseURL}/jobs/report.csv${params}`;
+export function downloadCsv(status, channelId) {
+  const search = new URLSearchParams();
+  if (status) search.set("status", status);
+  if (channelId) search.set("channelId", channelId);
+  const qs = search.toString();
+  const url = `${api.defaults.baseURL}/jobs/report.csv${qs ? `?${qs}` : ""}`;
   window.open(url, "_blank");
 }
 
